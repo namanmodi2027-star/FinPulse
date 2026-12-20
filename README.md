@@ -1,84 +1,116 @@
 # 📈 FinPulse
 
-**Track every mutual fund in India, in real-time.**
+**Track every mutual fund in India, refreshed daily.** A serverless data pipeline on AWS that ingests AMFI's NAV file, cleans and quality-checks it, stores it as Parquet on S3, and serves it through an API and a dashboard. It costs about **$0/month** to run.
 
-[![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
-[![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
-[![GitHub](https://img.shields.io/badge/GitHub-FinPulse-181717?logo=github)](https://github.com/namanmodi2027-star/FinPulse)
+[![Python](https://img.shields.io/badge/Python-3.12%20%7C%203.13-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![AWS](https://img.shields.io/badge/AWS-Lambda%20%7C%20S3%20%7C%20Athena-FF9900?logo=amazonwebservices&logoColor=white)](https://aws.amazon.com/)
+[![Terraform](https://img.shields.io/badge/IaC-Terraform-7B42BC?logo=terraform&logoColor=white)](https://www.terraform.io/)
+[![Airflow](https://img.shields.io/badge/Orchestration-Airflow-017CEE?logo=apacheairflow&logoColor=white)](https://airflow.apache.org/)
+[![FastAPI](https://img.shields.io/badge/API-FastAPI-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
 ---
 
-## 🔍 What is FinPulse?
+## 🏗️ Architecture
 
-FinPulse is a real-time mutual fund data pipeline. It **fetches daily NAV data from [AMFI India](https://www.amfiindia.com/)**, cleans it, stores it, and serves it through a fast, lightweight dashboard.
+```
+                 09:00 IST daily (Airflow in Docker, local)
+                                  │
+ AMFI NAVAll.txt ──► λ finpulse-ingest ──► S3 raw ──► λ finpulse-transform ──► S3 curated (Parquet, dt= partitions)
+  (~14.5k rows)       retries, validation    YYYY/MM/DD/nav.txt   parse · clean · 3 DQ checks        │
+                                                                   bad rows → rejects/               │
+                                                                                                     ▼
+                     Streamlit dashboard ◄── FastAPI (3 endpoints) ◄── Athena SQL (100 MB scan cap)
+                                                                                                     
+ CloudWatch alarm on any Lambda error ──► SNS email          AWS Budgets: $1 and $5 alerts
+```
+
+All infrastructure (24 resources) is defined in Terraform: `terraform apply` builds it and `terraform destroy` removes it.
+
+## 📊 Real numbers (first load, Dec 2026)
+
+| | |
+|---|---|
+| Rows in a daily AMFI file | 14,540 → **8,799 kept** after cleaning |
+| Rejected (zero NAV) / stale (dead schemes) | 241 / 5,500, logged and written to `rejects/` |
+| 1-year backfill | **2.2M rows**, 370 daily partitions |
+| Parquet size per day | ~0.3 MB (vs 1.5 MB raw text) |
+| Athena scan for 1-year history of one fund | **8 MB** (sorted data + small row groups → predicate pushdown) |
+| Monthly cost | ≈ **$0** (pay-per-use only; no servers, no NAT, no RDS) |
 
 ## ✨ Features
 
-| Feature | Description |
+| Feature | How |
 |---|---|
-| 🔄 **Daily NAV auto-fetch** | Pulls the latest NAVs from AMFI every day |
-| 🔎 **Smart search** | Find funds by name, AMC, or category |
-| 📊 **Fund detail page** | Full NAV history with interactive charts |
-| 🚀 **Top gainers / losers** | See the day's best and worst performers |
-| 🧮 **SIP calculator** | Estimate returns on monthly investments |
-| ⚖️ **Compare funds** | Side-by-side comparison of 2 funds |
-| 📥 **Export to CSV** | Download fund data for offline analysis |
+| 🔄 Daily NAV ingest | Lambda with retries + exponential backoff, payload validation, idempotent S3 key per day |
+| 🧹 Cleaning | Header-driven parser handles both AMFI formats; rejects missing / zero / negative / malformed rows with reasons |
+| ✅ Data quality gate | NAV not null · NAV not negative · row count > 4,000. A failure fails the Lambda and triggers the alarm email |
+| 🔎 Search + top funds | `GET /funds?q=` returns the top 50 by 1-year return |
+| 📉 NAV history | `GET /funds/{scheme_code}/history` returns 1 year of daily NAVs |
+| ⚠️ Anomalies | `GET /funds/anomalies`: NAV fell >2% in a day, with IDCW payout days flagged |
+| 📊 Dashboard | Streamlit + Plotly: search box, NAV chart, table with 1Y return and alerts |
 
-## 🛠️ Tech Stack
+## 💸 Cost guardrails
 
-| Layer | Technology |
-|---|---|
-| Language | Python 3.12 |
-| API | FastAPI |
-| Database | SQLite → PostgreSQL (planned) |
-| Frontend | HTML, CSS, JavaScript + Chart.js |
-| Automation | GitHub Actions (daily sync) |
+- Only pay-per-use services: **S3, Lambda, Athena, CloudWatch, SNS, IAM**
+- S3: versioning off, all public access blocked, SSE-S3 encryption (free), lifecycle rules (raw 30 days, curated 400 days, Athena results 7 days)
+- CloudWatch Logs retention: 7 days
+- Athena workgroup **cancels any query that scans more than 100 MB**
+- AWS Budgets email at $0.50, $1, $4 and $5
+- No long-lived keys for humans: `aws login` (temporary credentials). Each Lambda has its own least-privilege role
 
-## 📁 Project Structure
+## 📁 Project structure
 
 ```
-FinPulse/
-├── src/
-│   ├── fetcher/    # Downloads & cleans NAV data from AMFI
-│   ├── api/        # FastAPI app and endpoints
-│   └── db/         # Database models & access layer
-├── frontend/       # Dashboard (HTML/CSS/JS + Chart.js)
-└── data/           # Local data files & SQLite database
+ingestion/lambda_ingest.py        download AMFI file → S3 raw
+transformation/transform_lambda.py parse → clean → DQ checks → Parquet
+transformation/nav_parser.py      header-driven AMFI parser (daily + history formats)
+transformation/quality.py         the 3 data quality checks
+scripts/backfill_history.py       one-time 1-year history load
+athena/                           table DDL (partition projection) + test queries
+airflow/                          docker-compose + DAG: ingest → transform → quality_check
+api/                              FastAPI app + Athena data layer
+dashboard/app.py                  Streamlit dashboard
+terraform/                        all AWS infrastructure
+tests/                            pytest suite (23 tests)
 ```
 
-## 🚀 Getting Started
+## 🚀 Run it
 
 ```bash
-# 1. Clone the repo
-git clone https://github.com/namanmodi2027-star/FinPulse.git
-cd FinPulse
+# 0. Prereqs: AWS CLI v2, Terraform, Python 3.12
+aws login --profile finpulse --region ap-south-1
+export AWS_PROFILE=finpulse
+python3.12 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 
-# 2. Install dependencies
-pip install -r requirements.txt
+# 1. Infrastructure
+cd terraform && cp terraform.tfvars.example terraform.tfvars   # set bucket name + email
+terraform init && terraform plan && terraform apply && cd ..
 
-# 3. Fetch the latest NAV data
-python -m src.fetcher
+# 2. Load data
+aws lambda invoke --function-name finpulse-ingest out.json && \
+aws lambda invoke --function-name finpulse-transform --payload fileb://out.json out2.json
+.venv/bin/python scripts/backfill_history.py --bucket <your-curated-bucket>   # optional 1-year history
+.venv/bin/python athena/run_sql.py athena/01_create_table.sql
 
-# 4. Start the API server
-uvicorn src.api.main:app --reload
+# 3. API + dashboard
+.venv/bin/uvicorn api.main:app --port 8000          # http://localhost:8000/docs
+.venv/bin/streamlit run dashboard/app.py            # http://localhost:8501
+
+# Tests
+.venv/bin/python -m pytest -q
 ```
-
-Then open **http://localhost:8000** in your browser.
 
 ## 🗺️ Roadmap
 
-| Phase | Milestone | Status |
-|---|---|---|
-| 1️⃣ | NAV data pipeline | 🚧 In progress |
-| 2️⃣ | Dashboard | ⏳ Planned |
-| 3️⃣ | SIP calculator + Fund comparison | ⏳ Planned |
-| 4️⃣ | Price & NAV alerts | ⏳ Planned |
+- [x] NAV pipeline: ingest → transform → quality checks (Lambda + S3 + Terraform)
+- [x] Athena + FastAPI + Streamlit dashboard
+- [x] Airflow DAG (local Docker)
+- [ ] Deploy API to Render and dashboard to Streamlit Cloud
+- [ ] Expense ratio from AMFI TER disclosures
+- [ ] SIP calculator and fund comparison
+- [ ] Price alerts
 
 ## 👤 Author
 
 **Naman Modi** · [github.com/namanmodi2027-star](https://github.com/namanmodi2027-star)
-
----
-
-⭐ If you find FinPulse useful, consider giving it a star!
