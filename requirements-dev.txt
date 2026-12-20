@@ -6,3 +6,4 @@ pytest
 httpx
 -r api/requirements.txt
 -r dashboard/requirements.txt
+watchdog  # faster Streamlit reloads
