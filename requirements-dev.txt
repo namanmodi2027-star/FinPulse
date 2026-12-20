@@ -1,7 +1,7 @@
 # Local development + tests (Lambdas use the AWS pandas layer instead)
 pandas>=2.2
 pyarrow>=17
-boto3
+boto3[crt]  # [crt] lets boto3 use `aws login` sessions
 pytest
 httpx
 -r api/requirements.txt

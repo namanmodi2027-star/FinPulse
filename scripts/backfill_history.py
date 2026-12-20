@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import ssl
 import sys
 import time
 import urllib.request
@@ -33,12 +34,25 @@ HISTORY_URL = "https://portal.amfiindia.com/DownloadNAVHistoryReport_Po.aspx?frm
 log = logging.getLogger("backfill")
 
 
+def ssl_context() -> ssl.SSLContext:
+    """Use certifi's CA bundle when available (python.org builds on macOS ship without CA certs)."""
+    try:
+        import certifi
+
+        return ssl.create_default_context(cafile=certifi.where())
+    except ImportError:
+        return ssl.create_default_context()
+
+
+SSL_CONTEXT = ssl_context()
+
+
 def fetch(start: date, end: date, attempts: int = 4) -> str:
     url = HISTORY_URL.format(start=start.strftime("%d-%b-%Y"), end=end.strftime("%d-%b-%Y"))
     for attempt in range(1, attempts + 1):
         try:
             request = urllib.request.Request(url, headers={"User-Agent": "finpulse-backfill/1.0"})
-            with urllib.request.urlopen(request, timeout=180) as response:
+            with urllib.request.urlopen(request, timeout=180, context=SSL_CONTEXT) as response:
                 return response.read().decode("utf-8", errors="replace")
         except Exception as exc:  # noqa: BLE001 - retry on anything network-ish
             log.warning("%s..%s attempt %d failed: %s", start, end, attempt, exc)

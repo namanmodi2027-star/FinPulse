@@ -1,4 +1,4 @@
 fastapi>=0.115
 uvicorn[standard]>=0.30
 pandas>=2.2
-boto3
+boto3[crt]  # [crt] lets boto3 use `aws login` sessions
