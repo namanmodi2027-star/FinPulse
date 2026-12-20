@@ -53,7 +53,7 @@ with left:
         history = pd.DataFrame(get(f"/funds/{code}/history")["history"])
         fig = px.line(history, x="nav_date", y="nav", labels={"nav_date": "", "nav": "NAV (₹)"})
         fig.update_layout(margin=dict(l=0, r=0, t=10, b=0), height=360)
-        st.plotly_chart(fig, use_container_width=True)
+        st.plotly_chart(fig, width="stretch")
     except requests.HTTPError:
         st.warning("No history for this fund yet.")
 with right:
@@ -76,13 +76,13 @@ table = funds.rename(
         "alert": "Anomaly alert",
     }
 )[["Fund", "AMC", "Category", "NAV (₹)", "NAV date", "1Y return %", "Anomaly alert"]]
-st.dataframe(table, hide_index=True, use_container_width=True)
+st.dataframe(table, hide_index=True, width="stretch")
 
 with st.expander(f"⚠️ Anomalies today ({len(anomalies)})"):
     if anomalies.empty:
         st.write("No fund fell more than 2% versus its previous NAV.")
     else:
         st.caption("IDCW (dividend) options drop on payout day by design - check `likely_idcw_payout`.")
-        st.dataframe(anomalies, hide_index=True, use_container_width=True)
+        st.dataframe(anomalies, hide_index=True, width="stretch")
 
 st.caption("Expense ratio isn't in AMFI's daily NAV feed, so it's on the roadmap rather than shown here.")
