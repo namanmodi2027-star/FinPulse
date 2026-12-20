@@ -25,8 +25,16 @@ class FakeRepo:
         return pd.DataFrame({"nav_date": ["2026-12-17", "2026-12-18"], "nav": [49.0, 50.0]})
 
     def anomalies(self, drop_pct=2.0):
+        # Gamma: only IDCW fell (payout). Beta: both options fell (market move).
         return pd.DataFrame(
-            {"scheme_code": [2, 3], "option_type": ["Growth", "IDCW Option"], "change_pct": [-3.1, -8.0]}
+            {
+                "scheme_code": [2, 22, 3, 33],
+                "scheme_name": ["Beta Large Cap Fund", "Beta Large Cap Fund", "Gamma Fund", "Gamma Fund"],
+                "scheme_category": ["Equity Scheme - Large Cap Fund"] * 2 + ["Equity Scheme - Value Fund"] * 2,
+                "plan_type": ["Direct Plan"] * 4,
+                "option_type": ["Growth", "IDCW", "IDCW Option", "Growth"],
+                "change_pct": [-3.1, -3.1, -8.0, 0.2],
+            }
         )
 
 
@@ -54,9 +62,14 @@ def test_history(client):
     assert client.get("/funds/404/history").status_code == 404
 
 
-def test_anomalies_flags_idcw(client):
+def test_anomalies_have_reasons_and_payout_flag(client):
     rows = client.get("/funds/anomalies").json()["anomalies"]
-    assert [r["likely_idcw_payout"] for r in rows] == [False, True]
+    by_code = {r["scheme_code"]: r for r in rows}
+    assert set(by_code) == {2, 22, 3}  # Gamma Growth (+0.2%) is not an anomaly
+    assert by_code[3]["likely_idcw_payout"] is True  # only IDCW fell
+    assert by_code[22]["likely_idcw_payout"] is False  # IDCW fell *with* Growth -> market move
+    assert by_code[2]["reason"].startswith("Equity market fall")
+    assert by_code[3]["news_url"].startswith("https://news.google.com/search?q=")
 
 
 def test_limit_capped_at_50(client):

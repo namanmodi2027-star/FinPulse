@@ -150,6 +150,7 @@ class AthenaRepository:
         return df
 
     def anomalies(self, drop_pct: float = 2.0) -> pd.DataFrame:
+        """Latest one-day change for every plan/option of funds where any variant fell > drop_pct."""
         key = ("anomalies", drop_pct)
         cached = self.cache.get(key)
         if cached is not None:
@@ -163,6 +164,7 @@ class AthenaRepository:
                  max_by(scheme_name, dt) AS scheme_name,
                  max_by(amc, dt) AS amc,
                  max_by(scheme_category, dt) AS scheme_category,
+                 max_by(plan_type, dt) AS plan_type,
                  max_by(option_type, dt) AS option_type
           FROM nav_daily WHERE dt >= '{start.isoformat()}'
           GROUP BY scheme_code, nav_date
@@ -173,15 +175,18 @@ class AthenaRepository:
                  lag(nav_date) OVER (PARTITION BY scheme_code ORDER BY nav_date) AS prev_date,
                  row_number()  OVER (PARTITION BY scheme_code ORDER BY nav_date DESC) AS rn
           FROM daily
-        )
-        SELECT scheme_code, scheme_name, amc, scheme_category, option_type,
-               prev_date, prev_nav, nav_date, nav,
-               round((nav / prev_nav - 1) * 100, 2) AS change_pct
-        FROM w
-        WHERE rn = 1 AND prev_nav IS NOT NULL
-          AND date_diff('day', prev_date, nav_date) <= 4
-          AND nav < prev_nav * {threshold}
-        ORDER BY change_pct
+        ),
+        latest AS (
+          SELECT scheme_code, scheme_name, amc, scheme_category, plan_type, option_type,
+                 prev_date, prev_nav, nav_date, nav,
+                 round((nav / prev_nav - 1) * 100, 2) AS change_pct
+          FROM w
+          WHERE rn = 1 AND prev_nav IS NOT NULL AND date_diff('day', prev_date, nav_date) <= 4
+        ),
+        flagged AS (SELECT DISTINCT scheme_name FROM latest WHERE nav < prev_nav * {threshold})
+        -- every plan/option of each flagged fund, so IDCW can be compared with Growth
+        SELECT l.* FROM latest l JOIN flagged f ON l.scheme_name = f.scheme_name
+        ORDER BY l.change_pct
         """
         df = self.query(sql)
         self.cache.set(key, df, ttl=900)
