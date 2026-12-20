@@ -1,0 +1,24 @@
+# Provider plugins downloaded by `terraform init`
+.terraform/
+
+# State = a full map of your AWS account (ARNs, account ID). Never commit.
+*.tfstate
+*.tfstate.*
+.terraform.tfstate.lock.info
+
+# Your real values. Commit terraform.tfvars.example instead.
+*.tfvars
+*.tfvars.json
+
+*.tfplan
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# NOTE: .terraform.lock.hcl is intentionally committed (pins provider versions).
+
+# Lambda zips built by Terraform
+build/
