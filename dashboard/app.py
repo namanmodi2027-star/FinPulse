@@ -48,8 +48,32 @@ def label(r) -> str:
     return f"{r.scheme_name} - {variant} ({r.scheme_code})" if variant else f"{r.scheme_name} ({r.scheme_code})"
 
 
-options = {label(r): r.scheme_code for r in funds.itertuples()}
-choice = st.selectbox("Fund", list(options))
+def on_row_click(table_key: str, codes: list[int]):
+    """Callback for a table click: remember which fund to chart (runs before the next rerun)."""
+    rows = st.session_state[table_key].selection.rows
+    if rows:
+        st.session_state["picked"] = codes[rows[0]]
+
+
+# Funds the picker knows about: the search results, plus a fund clicked in the
+# anomaly table even if it isn't in the top-50 list.
+pool = funds
+picked = st.session_state.pop("picked", None)
+if picked is not None and picked not in set(funds["scheme_code"]):
+    match = anomalies[anomalies["scheme_code"] == picked]
+    if not match.empty:
+        found = pd.DataFrame(get("/funds", q=match.iloc[0]["scheme_name"], limit=50)["funds"])
+        pool = pd.concat([funds, found[found["scheme_code"] == picked]], ignore_index=True)
+
+options = {label(r): r.scheme_code for r in pool.itertuples()}
+by_code = {c: lbl for lbl, c in options.items()}
+if picked in by_code:
+    st.session_state["fund"] = by_code[picked]
+    st.toast(f"Showing {by_code[picked]}")
+elif st.session_state.get("fund") not in options:
+    st.session_state.pop("fund", None)  # stale choice from an older search
+
+choice = st.selectbox("Fund", list(options), key="fund")
 code = options[choice]
 
 left, right = st.columns([3, 1])
@@ -62,7 +86,7 @@ with left:
     except requests.HTTPError:
         st.warning("No history for this fund yet.")
 with right:
-    row = funds[funds["scheme_code"] == code].iloc[0]
+    row = pool[pool["scheme_code"] == code].iloc[0]
     st.metric("Latest NAV", f"₹{row['nav']:,.4f}", help=f"as of {row['nav_date']}")
     ret = row.get("return_1y_pct")
     st.metric("1Y return", "—" if pd.isna(ret) else f"{ret:+.2f}%")
@@ -70,6 +94,7 @@ with right:
         st.error(row["alert"])
 
 st.subheader("Top funds by 1-year return")
+st.caption("👆 Click a row to chart that fund above.")
 table = funds.rename(
     columns={
         "scheme_name": "Fund",
@@ -83,7 +108,14 @@ table = funds.rename(
         "alert": "Anomaly alert",
     }
 )[["Fund", "Plan", "Option", "AMC", "Category", "NAV (₹)", "NAV date", "1Y return %", "Anomaly alert"]]
-st.dataframe(table, hide_index=True, width="stretch")
+st.dataframe(
+    table,
+    hide_index=True,
+    width="stretch",
+    key="funds_table",
+    on_select=lambda codes=list(funds["scheme_code"]): on_row_click("funds_table", codes),
+    selection_mode="single-row",
+)
 
 with st.expander(f"⚠️ Anomalies today ({len(anomalies)})", expanded=not anomalies.empty):
     if anomalies.empty:
@@ -91,7 +123,8 @@ with st.expander(f"⚠️ Anomalies today ({len(anomalies)})", expanded=not anom
     else:
         st.caption(
             "**Likely reason** is rule-based (fund type, region, sector, and whether only the dividend "
-            "option fell) - not fetched news. Use **🔎 News** to check the real cause."
+            "option fell) - not fetched news. Use **🔎 News** to check the real cause. "
+            "Click a row to chart that fund."
         )
         view = anomalies.rename(
             columns={
@@ -115,6 +148,9 @@ with st.expander(f"⚠️ Anomalies today ({len(anomalies)})", expanded=not anom
                 "News": st.column_config.LinkColumn(display_text="🔎 News"),
                 "Change %": st.column_config.NumberColumn(format="%.2f%%"),
             },
+            key="anomaly_table",
+            on_select=lambda codes=list(anomalies["scheme_code"]): on_row_click("anomaly_table", codes),
+            selection_mode="single-row",
         )
 
 st.caption("Expense ratio isn't in AMFI's daily NAV feed, so it's on the roadmap rather than shown here.")
