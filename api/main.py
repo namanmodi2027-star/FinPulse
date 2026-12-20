@@ -12,7 +12,9 @@ from functools import lru_cache
 
 import pandas as pd
 from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi.responses import RedirectResponse
 
+from api.anomaly_reasons import explain
 from api.repository import AthenaRepository
 
 app = FastAPI(
@@ -37,9 +39,9 @@ def records(df: pd.DataFrame) -> list[dict]:
     return out
 
 
-def is_idcw(option_type) -> bool:
-    text = str(option_type or "").lower()
-    return "idcw" in text or "dividend" in text
+@app.get("/", include_in_schema=False)
+def root():
+    return RedirectResponse(url="/docs")
 
 
 @app.get("/health")
@@ -78,14 +80,14 @@ def fund_anomalies(
 ):
     """Funds whose latest NAV fell more than drop_pct % versus their previous NAV.
 
-    IDCW (dividend) options drop on payout day by design, so they are flagged
-    with likely_idcw_payout=true instead of being hidden.
+    Each row has a rule-based `reason` (IDCW payout, overseas market, sector,
+    commodity, debt, equity) and a `news_url` to check the real cause.
     """
     try:
         df = repo.anomalies(drop_pct)
     except LookupError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    df = df.assign(likely_idcw_payout=df["option_type"].map(is_idcw))
+    df = explain(df, drop_pct)
     return {"drop_pct": drop_pct, "count": len(df), "anomalies": records(df)}
 
 
