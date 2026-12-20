@@ -1,0 +1,36 @@
+# Airflow on your laptop - one container, no EC2.
+#
+#   cd airflow
+#   ./refresh_aws_creds.sh          # copies your temporary `aws login` credentials
+#   docker compose up -d
+#   open http://localhost:8080       # user: admin, password: see `docker compose logs | grep -i password`
+#
+# `airflow standalone` = webserver + scheduler + SQLite in one process. Fine for a
+# single-user dev setup; production would use Postgres + separate services.
+
+services:
+  airflow:
+    image: apache/airflow:3.1.0-python3.12
+    container_name: finpulse-airflow
+    command: standalone
+    ports:
+      - "8080:8080"
+    env_file:
+      - .aws-session.env # temporary AWS creds (git-ignored), from refresh_aws_creds.sh
+      - path: .env       # optional SMTP settings for failure emails (git-ignored)
+        required: false
+    environment:
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__DEFAULT_TIMEZONE: Asia/Kolkata
+      AIRFLOW_CONN_AWS_DEFAULT: "aws://?region_name=ap-south-1"
+      AWS_DEFAULT_REGION: ap-south-1
+      CURATED_BUCKET: finpulse-naman-2026-curated
+      PYTHONPATH: /opt/finpulse/transformation
+    volumes:
+      - ./dags:/opt/airflow/dags
+      - ../transformation:/opt/finpulse/transformation:ro
+      - airflow-home:/opt/airflow
+    restart: unless-stopped
+
+volumes:
+  airflow-home:
