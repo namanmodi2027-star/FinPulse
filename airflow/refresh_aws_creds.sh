@@ -6,4 +6,4 @@ set -euo pipefail
 cd "$(dirname "$0")"
 aws configure export-credentials --profile "${AWS_PROFILE:-finpulse}" --format env-no-export > .aws-session.env
 chmod 600 .aws-session.env
-echo "wrote .aws-session.env (git-ignored) - expires: $(aws configure export-credentials --profile "${AWS_PROFILE:-finpulse}" --query Expiration --output text 2>/dev/null || echo unknown)"
+echo "wrote .aws-session.env (git-ignored, chmod 600) - contents intentionally not printed"
