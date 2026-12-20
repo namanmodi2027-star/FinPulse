@@ -74,3 +74,11 @@ def test_anomalies_have_reasons_and_payout_flag(client):
 
 def test_limit_capped_at_50(client):
     assert client.get("/funds", params={"limit": 51}).status_code == 422
+
+
+def test_search_matches_all_words_in_any_order(client):
+    names = lambda q: [f["scheme_name"] for f in client.get("/funds", params={"q": q}).json()["funds"]]
+    assert names("alpha") and all("Alpha" in n for n in names("alpha"))
+    assert names("cap small alpha") == ["Alpha Small Cap Fund"]  # words in any order
+    assert names("alpha large") == []  # every word must match
+    assert names("zzz-no-such-fund") == []

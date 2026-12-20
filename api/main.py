@@ -51,7 +51,7 @@ def health():
 
 @app.get("/funds")
 def list_funds(
-    q: str | None = Query(None, description="search fund name, AMC or category"),
+    q: str | None = Query(None, description="words to find in fund name, AMC or category (all must match)"),
     limit: int = Query(50, ge=1, le=50),
     repo: AthenaRepository = Depends(get_repo),
 ):
@@ -62,11 +62,13 @@ def list_funds(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     if q:
-        needle = q.strip().lower()
+        # every word must appear somewhere in name / AMC / category, in any order:
+        # "nippon silver" finds "Nippon India Silver ETF"
         haystack = (
             df["scheme_name"].fillna("") + " " + df["amc"].fillna("") + " " + df["scheme_category"].fillna("")
         ).str.lower()
-        df = df[haystack.str.contains(needle, regex=False)]
+        for word in q.lower().split():
+            df = df[haystack[df.index].str.contains(word, regex=False)]
 
     df = df.sort_values(["return_1y_pct", "scheme_name"], ascending=[False, True], na_position="last")
     return {"count": int(min(limit, len(df))), "funds": records(df.head(limit))}

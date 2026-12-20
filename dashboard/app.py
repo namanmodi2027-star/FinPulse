@@ -27,7 +27,7 @@ def get(path: str, **params):
 st.title("📈 FinPulse")
 st.caption("Every mutual fund in India, refreshed daily from AMFI. Data: S3 Parquet, queried with Athena.")
 
-query = st.text_input("Search by fund name, AMC or category", placeholder="e.g. parag parikh, small cap, HDFC")
+query = st.text_input("Search by fund name, AMC or category", placeholder="e.g. parag parikh, nippon silver, hdfc small cap")
 
 try:
     funds = pd.DataFrame(get("/funds", q=query or None, limit=50)["funds"])
@@ -73,7 +73,9 @@ if picked in by_code:
 elif st.session_state.get("fund") not in options:
     st.session_state.pop("fund", None)  # stale choice from an older search
 
-choice = st.selectbox("Fund", list(options), key="fund")
+choice = st.selectbox(
+    f"Fund ({len(options)} matching the search above - type there to find others)", list(options), key="fund"
+)
 code = options[choice]
 
 left, right = st.columns([3, 1])
