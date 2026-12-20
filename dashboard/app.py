@@ -43,7 +43,12 @@ if funds.empty:
 flagged = set(anomalies["scheme_code"]) if not anomalies.empty else set()
 funds["alert"] = funds["scheme_code"].map(lambda c: "⚠️ NAV fell >2% in a day" if c in flagged else "")
 
-options = {f"{r.scheme_name} ({r.scheme_code})": r.scheme_code for r in funds.itertuples()}
+def label(r) -> str:
+    variant = " · ".join(str(x) for x in (r.plan_type, r.option_type) if isinstance(x, str) and x)
+    return f"{r.scheme_name} - {variant} ({r.scheme_code})" if variant else f"{r.scheme_name} ({r.scheme_code})"
+
+
+options = {label(r): r.scheme_code for r in funds.itertuples()}
 choice = st.selectbox("Fund", list(options))
 code = options[choice]
 
@@ -69,20 +74,47 @@ table = funds.rename(
     columns={
         "scheme_name": "Fund",
         "amc": "AMC",
+        "plan_type": "Plan",
+        "option_type": "Option",
         "scheme_category": "Category",
         "nav": "NAV (₹)",
         "nav_date": "NAV date",
         "return_1y_pct": "1Y return %",
         "alert": "Anomaly alert",
     }
-)[["Fund", "AMC", "Category", "NAV (₹)", "NAV date", "1Y return %", "Anomaly alert"]]
+)[["Fund", "Plan", "Option", "AMC", "Category", "NAV (₹)", "NAV date", "1Y return %", "Anomaly alert"]]
 st.dataframe(table, hide_index=True, width="stretch")
 
-with st.expander(f"⚠️ Anomalies today ({len(anomalies)})"):
+with st.expander(f"⚠️ Anomalies today ({len(anomalies)})", expanded=not anomalies.empty):
     if anomalies.empty:
         st.write("No fund fell more than 2% versus its previous NAV.")
     else:
-        st.caption("IDCW (dividend) options drop on payout day by design - check `likely_idcw_payout`.")
-        st.dataframe(anomalies, hide_index=True, width="stretch")
+        st.caption(
+            "**Likely reason** is rule-based (fund type, region, sector, and whether only the dividend "
+            "option fell) - not fetched news. Use **🔎 News** to check the real cause."
+        )
+        view = anomalies.rename(
+            columns={
+                "scheme_name": "Fund",
+                "plan_type": "Plan",
+                "option_type": "Option",
+                "prev_nav": "Prev NAV",
+                "nav": "NAV",
+                "nav_date": "NAV date",
+                "change_pct": "Change %",
+                "reason": "Likely reason",
+                "news_url": "News",
+            }
+        )[["Fund", "Plan", "Option", "Prev NAV", "NAV", "NAV date", "Change %", "Likely reason", "News"]]
+        st.dataframe(
+            view,
+            hide_index=True,
+            width="stretch",
+            column_config={
+                "Likely reason": st.column_config.TextColumn(width="large"),
+                "News": st.column_config.LinkColumn(display_text="🔎 News"),
+                "Change %": st.column_config.NumberColumn(format="%.2f%%"),
+            },
+        )
 
 st.caption("Expense ratio isn't in AMFI's daily NAV feed, so it's on the roadmap rather than shown here.")
