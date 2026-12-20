@@ -1,0 +1,24 @@
+# Secrets - never commit
+.env
+.env.*
+!.env.example
+*.env
+airflow/.aws-session.env
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Local data downloads
+data/
+
+# Build artifacts
+*.zip
+build/
+dist/
+
+# OS / editor
+.DS_Store

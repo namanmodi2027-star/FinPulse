@@ -1,0 +1,8 @@
+# Local development + tests (Lambdas use the AWS pandas layer instead)
+pandas>=2.2
+pyarrow>=17
+boto3
+pytest
+httpx
+-r api/requirements.txt
+-r dashboard/requirements.txt
